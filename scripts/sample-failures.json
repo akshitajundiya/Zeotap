@@ -1,0 +1,54 @@
+{
+  "_comment": "Static, replayable sample data. Each entry is a valid /signals payload. Use scripts/simulate-cascade.mjs for the choreographed timeline; this file is a quick-test fixture.",
+  "signals": [
+    {
+      "componentId": "RDBMS_PRIMARY_01",
+      "componentType": "RDBMS",
+      "severity": "P0",
+      "message": "connection refused: too_many_connections (current=400 max=400)",
+      "payload": { "errno": 1040, "host": "rdbms-primary-01.prod" }
+    },
+    {
+      "componentId": "RDBMS_PRIMARY_01",
+      "componentType": "RDBMS",
+      "severity": "P0",
+      "message": "replication lag 28s (threshold=10s)",
+      "payload": { "replica": "rdbms-replica-02" }
+    },
+    {
+      "componentId": "MCP_HOST_01",
+      "componentType": "MCP_HOST",
+      "severity": "P1",
+      "message": "MCP tool invocation timeout: rdbms-tool unreachable",
+      "payload": { "tool": "rdbms-query", "upstream": "RDBMS_PRIMARY_01", "durationMs": 5000 }
+    },
+    {
+      "componentId": "CACHE_CLUSTER_01",
+      "componentType": "CACHE",
+      "severity": "P2",
+      "message": "redis read latency p99=240ms",
+      "payload": { "node": "redis-1", "op": "GET" }
+    },
+    {
+      "componentId": "QUEUE_INGEST_01",
+      "componentType": "QUEUE",
+      "severity": "P1",
+      "message": "consumer lag exceeded: lag=12000, threshold=5000",
+      "payload": { "topic": "ingest.events", "lag": 12000 }
+    },
+    {
+      "componentId": "API_GATEWAY_01",
+      "componentType": "API",
+      "severity": "P0",
+      "message": "upstream returned 503 — RDBMS unavailable",
+      "payload": { "route": "/v1/users", "upstreamStatus": 503 }
+    },
+    {
+      "componentId": "NOSQL_DOCS_01",
+      "componentType": "NOSQL",
+      "severity": "P2",
+      "message": "secondary read preference timeout",
+      "payload": { "rs": "rs-prod", "primary": "down" }
+    }
+  ]
+}

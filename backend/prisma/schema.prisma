@@ -1,0 +1,99 @@
+// Source-of-truth schema (PostgreSQL + TimescaleDB).
+//   - Incident       : structured Work Item, transitional state machine
+//   - RCA            : 1:1 with Incident, mandatory before CLOSED
+//   - SignalRef      : pointer back to raw Mongo signal (count + first/last seen)
+//   - SignalMetric   : time-series aggregation row (hypertable post-deploy)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("PG_URL")
+}
+
+enum IncidentState {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+  CLOSED
+}
+
+enum Severity {
+  P0
+  P1
+  P2
+  P3
+}
+
+enum ComponentType {
+  API
+  MCP_HOST
+  CACHE
+  QUEUE
+  RDBMS
+  NOSQL
+}
+
+model Incident {
+  id              String        @id @default(cuid())
+  componentId     String
+  componentType   ComponentType
+  severity        Severity
+  state           IncidentState @default(OPEN)
+  title           String
+  signalCount     Int           @default(1)
+  firstSeenAt     DateTime
+  lastSeenAt      DateTime
+  resolvedAt      DateTime?
+  closedAt        DateTime?
+  mttrSeconds     Int?
+  rca             RCA?
+  signalRefs      SignalRef[]
+  alertsDispatched Json         @default("[]")
+  version         Int           @default(0)   // optimistic concurrency
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([state, severity, lastSeenAt])
+  @@index([componentId])
+}
+
+model RCA {
+  id                String   @id @default(cuid())
+  incidentId        String   @unique
+  incident          Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  startTime         DateTime
+  endTime           DateTime
+  rootCauseCategory String
+  fixApplied        String
+  preventionSteps   String
+  authoredBy        String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+// Reverse pointer to Mongo data lake; stored here for easy joins on the dashboard.
+model SignalRef {
+  id          String   @id @default(cuid())
+  incidentId  String
+  incident    Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  mongoId     String
+  receivedAt  DateTime
+  severity    Severity
+
+  @@index([incidentId])
+}
+
+// Time-series of signals/sec per component — TimescaleDB hypertable post-migration.
+model SignalMetric {
+  id            BigInt   @id @default(autoincrement())
+  bucket        DateTime
+  componentId   String
+  componentType ComponentType
+  count         Int
+
+  @@index([bucket])
+  @@index([componentId, bucket])
+}

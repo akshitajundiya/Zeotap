@@ -1,0 +1,103 @@
+version: "3.9"
+
+# IMS — Mission-Critical Incident Management System
+# Single-command boot: `docker compose up --build`
+#
+# Services:
+#   timescaledb : Source-of-truth (Postgres + TimescaleDB) — Work Items, RCAs, time-series
+#   mongo       : Data Lake — raw, high-volume signal payloads (audit log)
+#   redis       : Hot-path cache + Stream-backed queue (BullMQ) for async processing
+#   backend     : Node.js/TypeScript ingestion + workflow engine (REST + WebSocket)
+#   frontend    : React/Vite dashboard (live feed, detail, RCA form)
+
+services:
+  timescaledb:
+    image: timescale/timescaledb:latest-pg15
+    container_name: ims-timescaledb
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ims
+      POSTGRES_PASSWORD: ims_pw
+      POSTGRES_DB: ims
+    ports:
+      - "5432:5432"
+    volumes:
+      - tsdb-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ims -d ims"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mongo:
+    image: mongo:7
+    container_name: ims-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: ims-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    container_name: ims-backend
+    restart: unless-stopped
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      PG_URL: postgres://ims:ims_pw@timescaledb:5432/ims
+      MONGO_URL: mongodb://mongo:27017/ims
+      REDIS_URL: redis://redis:6379
+      INGEST_RATE_LIMIT_RPS: "12000"
+      INGEST_BUFFER_MAX: "50000"
+      DEBOUNCE_WINDOW_MS: "10000"
+      DEBOUNCE_THRESHOLD: "100"
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build: ./frontend
+    container_name: ims-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "5173:80"
+
+volumes:
+  tsdb-data:
+  mongo-data:
+  redis-data:
